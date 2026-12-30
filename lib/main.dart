@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'screens/user_list_screen.dart';
+import 'screens/devices_screen.dart';
 
 void main() async {
   debugPrint('DEBUG: main() started');
@@ -58,7 +59,48 @@ class AdminApp extends StatelessWidget {
           elevation: 0,
         ),
       ),
-      home: const UserListScreen(),
+      home: const AdminHomeScreen(),
+    );
+  }
+}
+
+class AdminHomeScreen extends StatefulWidget {
+  const AdminHomeScreen({super.key});
+
+  @override
+  State<AdminHomeScreen> createState() => _AdminHomeScreenState();
+}
+
+class _AdminHomeScreenState extends State<AdminHomeScreen> {
+  int _selectedIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: const [
+          UserListScreen(),
+          DevicesScreen(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
+        indicatorColor: Colors.teal.shade100,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.people_outline),
+            selectedIcon: Icon(Icons.people, color: Colors.teal),
+            label: 'Users',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.memory_outlined),
+            selectedIcon: Icon(Icons.memory, color: Colors.teal),
+            label: 'Devices',
+          ),
+        ],
+      ),
     );
   }
 }

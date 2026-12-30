@@ -39,19 +39,29 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
     }
   }
 
-  Future<void> _addDevice(String deviceId) async {
+  Future<void> _addDevice(
+    String deviceId,
+    int capacitorCount,
+    String deviceType, {
+    String deviceName = '',
+  }) async {
     setState(() => _isLoading = true);
     try {
       final response = await http.post(
         Uri.parse('${ApiService.baseUrl}/api/users/${_user['email']}/devices'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({'deviceId': deviceId}),
+        body: json.encode({
+          'deviceId': deviceId,
+          if (deviceName.isNotEmpty) 'deviceName': deviceName,
+          'capacitorCount': capacitorCount,
+          'deviceType': deviceType,
+        }),
       );
       if (response.statusCode == 200) {
         setState(() {
           _user = json.decode(response.body)['user'];
         });
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Device added')));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Device added successfully')));
       } else {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: ${response.body}')));
       }
@@ -193,31 +203,423 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
   }  
   void _showAddDeviceDialog() {
     final TextEditingController controller = TextEditingController();
+    final TextEditingController nameController = TextEditingController();
+    int capCount = 10;
+    String devType = 'EMS';
+    List<dynamic> catalog = [];
+    bool catalogLoaded = false;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        title: const Text('Add Device', style: TextStyle(color: Colors.black)),
-        content: TextField(
-          controller: controller,
-          style: const TextStyle(color: Colors.black),
-          decoration: const InputDecoration(
-            hintText: 'Enter Device ID',
-            hintStyle: TextStyle(color: Colors.black54),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel', style: TextStyle(color: Colors.white54))),
-          TextButton(
-            onPressed: () {
-              if (controller.text.isNotEmpty) {
-                Navigator.pop(context);
-                _addDevice(controller.text);
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          if (!catalogLoaded) {
+            catalogLoaded = true;
+            http
+                .get(Uri.parse('${ApiService.baseUrl}/api/users/devices/catalog'))
+                .then((res) {
+              if (res.statusCode == 200 && context.mounted) {
+                setDialogState(() {
+                  catalog = json.decode(res.body) as List<dynamic>;
+                });
               }
-            },
-            child: const Text('Add', style: TextStyle(color: Colors.teal)),
+            }).catchError((_) {});
+          }
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            title: const Text('Add / Assign Device', style: TextStyle(color: Colors.black)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (catalog.isNotEmpty) ...[
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Select Existing Device (by Name)',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: catalog.map((d) {
+                        final id = d['deviceId']?.toString() ?? '';
+                        final dName = d['deviceName']?.toString() ?? 'Rice Mill';
+                        return DropdownMenuItem<String>(
+                          value: id,
+                          child: Text('$dName ($id)', overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
+                      onChanged: (selectedId) {
+                        if (selectedId == null) return;
+                        final match = catalog.firstWhere(
+                          (d) => d['deviceId'] == selectedId,
+                          orElse: () => null,
+                        );
+                        setDialogState(() {
+                          controller.text = selectedId;
+                          if (match != null) {
+                            final dName = match['deviceName']?.toString() ?? '';
+                            if (dName.isNotEmpty && dName != 'Rice Mill') {
+                              nameController.text = dName;
+                            }
+                            final t = match['deviceType']?.toString() ?? 'EMS';
+                            if (['EMS', 'APFC', 'MS'].contains(t)) devType = t;
+                            final c = (match['capacitorCount'] as num?)?.toInt();
+                            if (c != null && c >= 1 && c <= 12) capCount = c;
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: controller,
+                    style: const TextStyle(color: Colors.black),
+                    decoration: const InputDecoration(
+                      labelText: 'Device ID or Existing Device Name',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameController,
+                    style: const TextStyle(color: Colors.black),
+                    decoration: const InputDecoration(
+                      labelText: 'Device Name (Optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  DropdownButtonFormField<String>(
+                    initialValue: devType,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Device Type (EMS / APFC / MS)',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'EMS', child: Text('EMS (Energy Management System)')),
+                      DropdownMenuItem(value: 'APFC', child: Text('APFC (Automatic Power Factor Controller)')),
+                      DropdownMenuItem(value: 'MS', child: Text('MS (Monitoring System)')),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) setDialogState(() => devType = val);
+                    },
+                  ),
+                  if (devType != 'MS') ...[
+                    const SizedBox(height: 15),
+                    DropdownButtonFormField<int>(
+                      initialValue: capCount,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Number of Capacitors (1 - 12)',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: List.generate(12, (index) => index + 1).map((val) {
+                        return DropdownMenuItem<int>(
+                          value: val,
+                          child: Text('$val Capacitors (${val == 10 ? "Default" : "Custom"})'),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => capCount = val);
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel', style: TextStyle(color: Colors.grey))),
+              TextButton(
+                onPressed: () {
+                  if (controller.text.trim().isNotEmpty || nameController.text.trim().isNotEmpty) {
+                    Navigator.pop(context);
+                    _addDevice(
+                      controller.text.trim(),
+                      capCount,
+                      devType,
+                      deviceName: nameController.text.trim(),
+                    );
+                  }
+                },
+                child: const Text('Add', style: TextStyle(color: Colors.teal, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _updateDeviceDetails({
+    required String oldDeviceId,
+    required String newDeviceId,
+    required String deviceName,
+    required int capacitorCount,
+    required bool isActive,
+    required String deviceType,
+  }) async {
+    setState(() => _isLoading = true);
+    try {
+      final response = await http.put(
+        Uri.parse('${ApiService.baseUrl}/api/users/${_user['email']}/devices/$oldDeviceId'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({
+          'newDeviceId': newDeviceId.trim(),
+          'deviceName': deviceName.trim(),
+          'capacitorCount': capacitorCount,
+          'isActive': isActive,
+          'deviceType': deviceType,
+        }),
+      );
+      if (response.statusCode == 200) {
+        setState(() {
+          _user = json.decode(response.body)['user'];
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Device details updated successfully')),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to update device: ${response.body}')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error updating device: $e')),
+        );
+      }
+    } finally {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  void _showEditDeviceDialog(dynamic deviceConfig) {
+    final String oldDeviceId = deviceConfig['deviceId'] ?? '';
+    final TextEditingController idController = TextEditingController(text: oldDeviceId);
+    final TextEditingController nameController = TextEditingController(text: deviceConfig['deviceName'] ?? 'Rice Mill');
+    int count = deviceConfig['capacitorCount'] ?? 10;
+    bool activeStatus = deviceConfig['isActive'] ?? true;
+    String devType = deviceConfig['deviceType'] ?? 'EMS';
+    if (devType != 'EMS' && devType != 'APFC' && devType != 'MS') {
+      devType = 'EMS';
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Edit Device ($oldDeviceId)'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: idController,
+                  decoration: const InputDecoration(
+                    labelText: 'Device ID (MAC Address / Unique Identifier)',
+                    prefixIcon: Icon(Icons.developer_board),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 15),
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Device / Mill Name',
+                    prefixIcon: Icon(Icons.factory_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 15),
+                DropdownButtonFormField<String>(
+                  initialValue: devType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Device Type (EMS / APFC / MS)',
+                    prefixIcon: Icon(Icons.category_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'EMS', child: Text('EMS (Energy Management System)')),
+                    DropdownMenuItem(value: 'APFC', child: Text('APFC (Automatic Power Factor Controller)')),
+                    DropdownMenuItem(value: 'MS', child: Text('MS (Monitoring System)')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setDialogState(() => devType = val);
+                  },
+                ),
+                if (devType != 'MS') ...[
+                  const SizedBox(height: 15),
+                  DropdownButtonFormField<int>(
+                    initialValue: count,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Number of Capacitors (1 - 12)',
+                      prefixIcon: Icon(Icons.electric_bolt),
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    ),
+                    items: List.generate(12, (index) => index + 1).map((val) {
+                      return DropdownMenuItem<int>(
+                        value: val,
+                        child: Text(
+                          '$val Capacitors (${val == 10 ? "Default" : "Custom"})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setDialogState(() => count = val);
+                    },
+                  ),
+                ],
+                const SizedBox(height: 15),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Device Active Status', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Switch(
+                      value: activeStatus,
+                      activeThumbColor: Colors.teal,
+                      onChanged: (val) => setDialogState(() => activeStatus = val),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () {
+                if (idController.text.trim().isNotEmpty) {
+                  Navigator.pop(context);
+                  _updateDeviceDetails(
+                    oldDeviceId: oldDeviceId,
+                    newDeviceId: idController.text.trim(),
+                    deviceName: nameController.text.trim(),
+                    capacitorCount: count,
+                    isActive: activeStatus,
+                    deviceType: devType,
+                  );
+                }
+              },
+              child: const Text('Save Details', style: TextStyle(color: Colors.teal, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeviceCard(String deviceId) {
+    final deviceConfigs = _user['deviceConfigs'] as List<dynamic>? ?? [];
+    dynamic deviceCfg = {
+      'deviceId': deviceId,
+      'deviceName': 'Rice Mill',
+      'capacitorCount': 10,
+      'isActive': true,
+      'deviceType': 'EMS',
+    };
+
+    for (final cfg in deviceConfigs) {
+      if (cfg['deviceId'] == deviceId) {
+        deviceCfg = cfg;
+        break;
+      }
+    }
+
+    final String devName = deviceCfg['deviceName'] ?? 'Rice Mill';
+    final int capCount = deviceCfg['capacitorCount'] ?? 10;
+    final bool isActive = deviceCfg['isActive'] ?? true;
+    final String devType = deviceCfg['deviceType'] ?? 'EMS';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 5,
+            offset: const Offset(0, 2),
           ),
         ],
+      ),
+      child: ListTile(
+        leading: Icon(
+          Icons.developer_board,
+          color: isActive ? Colors.teal : Colors.grey,
+        ),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                deviceId,
+                style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: devType == 'APFC'
+                    ? Colors.purple.shade50
+                    : (devType == 'MS' ? Colors.teal.shade50 : Colors.blue.shade50),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: devType == 'APFC'
+                      ? Colors.purple.shade200
+                      : (devType == 'MS' ? Colors.teal.shade200 : Colors.blue.shade200),
+                ),
+              ),
+              child: Text(
+                devType,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: devType == 'APFC'
+                      ? Colors.purple.shade800
+                      : (devType == 'MS' ? Colors.teal.shade800 : Colors.blue.shade800),
+                ),
+              ),
+            ),
+          ],
+        ),
+        subtitle: Text(
+          devType == 'MS'
+              ? '$devName • Monitoring System${isActive ? "" : " • INACTIVE"}'
+              : '$devName • $capCount Capacitors${isActive ? "" : " • INACTIVE"}',
+          style: TextStyle(
+            fontSize: 12,
+            color: isActive ? Colors.teal[800] : Colors.red[400],
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, color: Colors.teal),
+              onPressed: () => _showEditDeviceDialog(deviceCfg),
+              tooltip: 'Edit Device Details',
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+              onPressed: () => _showRemoveDeviceConfirmation(deviceId),
+              tooltip: 'Remove Device',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -585,31 +987,6 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildDeviceCard(String deviceId) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 5,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ListTile(
-        leading: const Icon(Icons.developer_board, color: Colors.teal),
-        title: Text(deviceId, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        trailing: IconButton(
-            icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-            onPressed: () => _showRemoveDeviceConfirmation(deviceId),
-          ),
       ),
     );
   }

@@ -2,8 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'dart:io';
 
 class ApiService {
-  static const String _defaultIP = '13.233.76.8';
-  static const String _envIP = String.fromEnvironment('API_IP', defaultValue: _defaultIP);
+  static const String _defaultIP = '13.232.118.35';
+  static const String _envIP = String.fromEnvironment(
+    'API_IP',
+    defaultValue: _defaultIP,
+  );
 
   static String get baseUrl {
     if (kIsWeb) return 'http://$_envIP:7007';

@@ -19,6 +19,8 @@ class _AddUserScreenState extends State<AddUserScreen> {
   final _phoneController = TextEditingController();
   final _deviceIdController = TextEditingController();
   final _millNameController = TextEditingController();
+  int _selectedCapacitorCount = 10;
+  String _selectedDeviceType = 'EMS';
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +86,61 @@ class _AddUserScreenState extends State<AddUserScreen> {
                   isRequired: false,
                 ),
                 const SizedBox(height: 15),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedDeviceType,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Device Type (EMS / APFC / MS)',
+                    prefixIcon: Icon(Icons.category_outlined, color: Colors.teal.withValues(alpha: 0.54)),
+                    filled: true,
+                    fillColor: Colors.grey.withValues(alpha: 0.1),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'EMS', child: Text('EMS (Energy Management System)')),
+                    DropdownMenuItem(value: 'APFC', child: Text('APFC (Automatic Power Factor Controller)')),
+                    DropdownMenuItem(value: 'MS', child: Text('MS (Monitoring System)')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedDeviceType = val);
+                    }
+                  },
+                ),
+                if (_selectedDeviceType != 'MS') ...[
+                  const SizedBox(height: 15),
+                  DropdownButtonFormField<int>(
+                    initialValue: _selectedCapacitorCount,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Number of Capacitors (1 - 12)',
+                      prefixIcon: Icon(Icons.electric_bolt, color: Colors.teal.withValues(alpha: 0.54)),
+                      filled: true,
+                      fillColor: Colors.grey.withValues(alpha: 0.1),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    items: List.generate(12, (index) => index + 1).map((val) {
+                      return DropdownMenuItem<int>(
+                        value: val,
+                        child: Text(
+                          '$val Capacitors (${val == 10 ? "Default" : "Custom"})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _selectedCapacitorCount = val);
+                      }
+                    },
+                  ),
+                ],
                 const SizedBox(height: 40),
 
                 SizedBox(
@@ -107,6 +164,8 @@ class _AddUserScreenState extends State<AddUserScreen> {
                               'email': _emailController.text.trim().toLowerCase(),
                               'deviceId': _deviceIdController.text.trim(),
                               'millName': _millNameController.text.trim(),
+                              'capacitorCount': _selectedCapacitorCount,
+                              'deviceType': _selectedDeviceType,
                             }),
                           );
 
